@@ -1,8 +1,6 @@
 package com.example.snakegame.ui.theme
 
-import android.app.Activity
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -10,6 +8,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import com.example.snakegame.model.AppTheme
 
 private val DarkColorScheme = darkColorScheme(
     primary = Purple80,
@@ -21,33 +20,55 @@ private val LightColorScheme = lightColorScheme(
     primary = Purple40,
     secondary = PurpleGrey40,
     tertiary = Pink40
+)
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+// Monochromatyczny motyw Nokia 3310 (ściśle dwa kolory)
+private val NokiaColorScheme = lightColorScheme(
+    primary = NokiaDarkPixel,
+    onPrimary = NokiaGreenBackground,
+    primaryContainer = NokiaDarkPixel,
+    onPrimaryContainer = NokiaGreenBackground,
+    secondary = NokiaDarkPixel,
+    onSecondary = NokiaGreenBackground,
+    secondaryContainer = NokiaDarkPixel,
+    onSecondaryContainer = NokiaGreenBackground,
+    background = NokiaGreenBackground,
+    onBackground = NokiaDarkPixel,
+    surface = NokiaGreenBackground,
+    onSurface = NokiaDarkPixel,
+    surfaceVariant = NokiaGreenBackground,
+    onSurfaceVariant = NokiaDarkPixel,
+    outline = NokiaDarkPixel,
+    outlineVariant = NokiaDarkPixel,
+    error = NokiaDarkPixel,
+    onError = NokiaGreenBackground,
+    errorContainer = NokiaDarkPixel,
+    onErrorContainer = NokiaGreenBackground
 )
 
 @Composable
 fun SnakeGameTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
+    appTheme: AppTheme = AppTheme.DARK,
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val context = LocalContext.current
+    val colorScheme = when (appTheme) {
+        AppTheme.NOKIA -> NokiaColorScheme
+        AppTheme.LIGHT -> {
+            if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicLightColorScheme(context)
+            } else {
+                LightColorScheme
+            }
         }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        AppTheme.DARK -> {
+            if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(context)
+            } else {
+                DarkColorScheme
+            }
+        }
     }
 
     MaterialTheme(
