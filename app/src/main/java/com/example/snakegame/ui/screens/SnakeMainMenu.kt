@@ -18,17 +18,41 @@ import com.example.snakegame.viewmodel.SnakeViewModel
 @Composable
 fun SnakeMainMenuScreen(
     viewModel: SnakeViewModel,
+    onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsState()
 
-    val icons = listOf(
-        Icons.Default.PlayArrow,
-        Icons.Default.Star,
-        Icons.Default.Settings,
-        Icons.Default.Info,
-        Icons.Default.Close
-    )
+    if (state.showExitConfirmation) {
+        AlertDialog(
+            onDismissRequest = { viewModel.setShowExitConfirmation(false) },
+            title = { Text("Zamknąć aplikację?") },
+            text = { Text("Czy na pewno chcesz zamknąć aplikację?") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.setShowExitConfirmation(false)
+                    onExit()
+                }) {
+                    Text("Tak")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.setShowExitConfirmation(false) }) {
+                    Text("Nie")
+                }
+            }
+        )
+    }
+
+    val icons = state.currentMenuItems.map { title ->
+        when {
+            title.contains("Kontynuuj") || title.contains("Nowa gra") -> Icons.Default.PlayArrow
+            title.contains("Najlepsze wyniki") -> Icons.Default.Star
+            title.contains("Ustawienia") -> Icons.Default.Settings
+            title.contains("Pomoc") -> Icons.Default.Info
+            else -> Icons.Default.Close
+        }
+    }
 
     Column(
         modifier = modifier
@@ -52,11 +76,11 @@ fun SnakeMainMenuScreen(
 
         MenuContainer(
             selectedIndex = state.selectedIndex,
-            itemCount = state.menuItems.size,
+            itemCount = state.currentMenuItems.size,
             showKeypad = state.showKeypad,
             showDpad = state.showDpad
         ) {
-            itemsIndexed(state.menuItems) { index, title ->
+            itemsIndexed(state.currentMenuItems) { index, title ->
                 MenuItem(
                     onClick = {
                         viewModel.onMenuItemSelected(index)

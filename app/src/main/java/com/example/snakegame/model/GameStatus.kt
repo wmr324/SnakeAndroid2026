@@ -5,5 +5,6 @@ enum class GameStatus {
     WAITING,
     RUNNING,
     PAUSED,
-    GAME_OVER
+    GAME_OVER,
+    CAMPAIGN_COMPLETE
 }

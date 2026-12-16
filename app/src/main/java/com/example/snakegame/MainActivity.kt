@@ -29,8 +29,9 @@ class MainActivity : ComponentActivity() {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     val modifier = Modifier.padding(innerPadding)
                     when (state.currentScreen) {
-                        GameScreen.MAIN_MENU -> SnakeMainMenuScreen(viewModel = viewModel, modifier = modifier)
+                        GameScreen.MAIN_MENU -> SnakeMainMenuScreen(viewModel = viewModel, onExit = { finish() }, modifier = modifier)
                         GameScreen.NEW_GAME_MENU -> SnakeNewGameMenuScreen(viewModel = viewModel, modifier = modifier)
+                        GameScreen.NORMAL_MAP_SELECT -> SnakeNormalMapSelectScreen(viewModel = viewModel, modifier = modifier)
                         GameScreen.HIGH_SCORES -> SnakeSubMenuScreen(title = "Najlepsze wyniki", viewModel = viewModel, modifier = modifier)
                         GameScreen.SETTINGS -> SnakeSubMenuScreen(title = "Ustawienia", viewModel = viewModel, modifier = modifier)
                         GameScreen.HELP -> SnakeSubMenuScreen(title = "Pomoc", viewModel = viewModel, modifier = modifier)
