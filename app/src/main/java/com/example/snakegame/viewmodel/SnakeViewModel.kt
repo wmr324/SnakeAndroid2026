@@ -2,13 +2,14 @@ package com.example.snakegame.viewmodel
 
 import android.app.Application
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import androidx.annotation.VisibleForTesting
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.snakegame.audio.GameSoundManager
+import com.example.snakegame.audio.SoundEffect
 import com.example.snakegame.model.AppTheme
 import com.example.snakegame.model.Direction
 import com.example.snakegame.model.GameMode
@@ -18,8 +19,10 @@ import com.example.snakegame.model.HighScoreEntry
 import com.example.snakegame.model.MainMenuState
 import com.example.snakegame.model.MapType
 import com.example.snakegame.model.Position
+import com.example.snakegame.model.SnakeGameEngine
 import com.example.snakegame.model.SnakeSkin
 import com.example.snakegame.model.SnakeSpeed
+import com.example.snakegame.model.TickSoundEvent
 import com.example.snakegame.model.defaultHighScores
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.time.Duration.Companion.milliseconds
 
 class SnakeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -56,29 +60,18 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
     private val campCompInit = prefs.getInt("stat_campaigns_completed", 0)
 
     private val vibrator = application.getSystemService(Vibrator::class.java)
-    private val toneGen = try {
-        ToneGenerator(AudioManager.STREAM_MUSIC, 80)
-    } catch (_: Exception) {
-        null
-    }
+    private val soundManager = GameSoundManager(application)
 
-    fun playSound(tone: Int = ToneGenerator.TONE_PROP_BEEP) {
+    fun playSound(effect: SoundEffect = SoundEffect.MENU_MOVE) {
         if (_state.value.soundEnabled) {
-            try {
-                toneGen?.startTone(tone, 80)
-            } catch (_: Exception) {}
+            soundManager.play(effect)
         }
     }
 
     fun vibrate(duration: Long = 40L) {
         if (_state.value.vibrationEnabled) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator?.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator?.vibrate(duration)
-                }
+                vibrator?.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
             } catch (_: Exception) {}
         }
     }
@@ -107,11 +100,13 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
         val legacyStr = prefs.getString("high_scores_list", null)
         if (!legacyStr.isNullOrBlank()) {
             val migrated = legacyStr.split(",")
+                .asSequence()
                 .mapNotNull { it.toIntOrNull() }
                 .sortedDescending()
                 .distinct()
                 .take(5)
                 .map { HighScoreEntry("Gracz", it, "Normalny", "Normal") }
+                .toList()
             if (migrated.isNotEmpty()) return migrated
         }
 
@@ -159,18 +154,36 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
         val snakeJson = JSONArray().apply {
             state.snake.forEach { put(JSONObject().put("x", it.x).put("y", it.y)) }
         }.toString()
-        prefs.edit()
-            .putBoolean("has_saved_game", true)
-            .putInt("saved_score", state.score)
-            .putInt("saved_campaign_level", state.campaignLevel)
-            .putString("saved_game_mode", state.gameMode.name)
-            .putString("saved_map_type", state.mapType.name)
-            .putString("saved_snake", snakeJson)
-            .putInt("saved_food_x", state.food.x)
-            .putInt("saved_food_y", state.food.y)
-            .putString("saved_direction", state.direction.name)
-            .putInt("saved_food_eaten", state.foodEatenCount)
-            .apply()
+        prefs.edit {
+            putBoolean("has_saved_game", true)
+            putInt("saved_score", state.score)
+            putInt("saved_campaign_level", state.campaignLevel)
+            putString("saved_game_mode", state.gameMode.name)
+            putString("saved_map_type", state.mapType.name)
+            putString("saved_snake", snakeJson)
+            putInt("saved_food_x", state.food.x)
+            putInt("saved_food_y", state.food.y)
+            putString("saved_direction", state.direction.name)
+            putInt("saved_food_eaten", state.foodEatenCount)
+            val bonus = state.bonusFood
+            if (bonus != null && state.bonusTimer > 0) {
+                putInt("saved_bonus_x", bonus.x)
+                putInt("saved_bonus_y", bonus.y)
+                putInt("saved_bonus_timer", state.bonusTimer)
+            } else {
+                remove("saved_bonus_x")
+                remove("saved_bonus_y")
+                remove("saved_bonus_timer")
+            }
+            val exit = state.levelExit
+            if (exit != null) {
+                putInt("saved_exit_x", exit.x)
+                putInt("saved_exit_y", exit.y)
+            } else {
+                remove("saved_exit_x")
+                remove("saved_exit_y")
+            }
+        }
         _state.update { it.copy(hasSavedGame = true) }
     }
 
@@ -184,7 +197,7 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
             val gameMode = runCatching { GameMode.valueOf(gameModeStr) }.getOrDefault(GameMode.NORMAL)
             val mapType = runCatching { MapType.valueOf(mapTypeStr) }.getOrDefault(MapType.OPEN)
             val snakeJson = prefs.getString("saved_snake", null)
-            val snake = if (snakeJson != null) {
+            val parsedSnake = if (snakeJson != null) {
                 val arr = JSONArray(snakeJson)
                 buildList {
                     for (i in 0 until arr.length()) {
@@ -193,8 +206,9 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } else {
-                mapType.getInitialSnake()
+                emptyList()
             }
+            val snake = parsedSnake.ifEmpty { mapType.getInitialSnake() }
             val foodX = prefs.getInt("saved_food_x", 10)
             val foodY = prefs.getInt("saved_food_y", 5)
             val food = Position(foodX, foodY)
@@ -202,56 +216,84 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
             val direction = runCatching { Direction.valueOf(dirStr) }.getOrDefault(Direction.UP)
             val foodEaten = prefs.getInt("saved_food_eaten", 0)
 
+            val savedBonusTimer = prefs.getInt("saved_bonus_timer", 0)
+            val savedBonusX = prefs.getInt("saved_bonus_x", -1)
+            val savedBonusY = prefs.getInt("saved_bonus_y", -1)
+            val bonusFood = if (savedBonusTimer > 0 && savedBonusX >= 0 && savedBonusY >= 0) {
+                Position(savedBonusX, savedBonusY)
+            } else {
+                null
+            }
+
+            val savedExitX = prefs.getInt("saved_exit_x", -1)
+            val savedExitY = prefs.getInt("saved_exit_y", -1)
+            val levelExit = if (gameMode == GameMode.CAMPAIGN && savedExitX >= 0 && savedExitY >= 0) {
+                Position(savedExitX, savedExitY)
+            } else {
+                null
+            }
+
             _state.update {
                 it.copy(
                     currentScreen = GameScreen.GAME,
+                    selectedIndex = 0,
                     gameMode = gameMode,
                     campaignLevel = level,
                     mapType = mapType,
                     snake = snake,
                     food = food,
+                    bonusFood = bonusFood,
+                    bonusTimer = if (bonusFood != null) savedBonusTimer else 0,
+                    levelExit = levelExit,
                     score = score,
                     foodEatenCount = foodEaten,
                     direction = direction,
                     nextDirection = direction,
                     directionQueue = emptyList(),
                     gameStatus = GameStatus.PAUSED,
-                    hasSavedGame = true
+                    pendingHighScore = null,
+                    isNewBestRecord = false,
+                    hasSavedGame = true,
                 )
             }
-            startGameLoop()
+            stopGameLoop()
         } catch (_: Exception) {
             clearSavedGame()
         }
     }
 
     private fun clearSavedGame() {
-        prefs.edit()
-            .remove("has_saved_game")
-            .remove("saved_score")
-            .remove("saved_campaign_level")
-            .remove("saved_game_mode")
-            .remove("saved_map_type")
-            .remove("saved_snake")
-            .remove("saved_food_x")
-            .remove("saved_food_y")
-            .remove("saved_direction")
-            .remove("saved_food_eaten")
-            .apply()
+        prefs.edit {
+            remove("has_saved_game")
+            remove("saved_score")
+            remove("saved_campaign_level")
+            remove("saved_game_mode")
+            remove("saved_map_type")
+            remove("saved_snake")
+            remove("saved_food_x")
+            remove("saved_food_y")
+            remove("saved_direction")
+            remove("saved_food_eaten")
+            remove("saved_bonus_x")
+            remove("saved_bonus_y")
+            remove("saved_bonus_timer")
+            remove("saved_exit_x")
+            remove("saved_exit_y")
+        }
         _state.update { it.copy(hasSavedGame = false) }
     }
 
     fun clearHighScoresAndStats() {
         playSound()
         vibrate()
-        prefs.edit()
-            .remove("high_scores_entries")
-            .remove("high_scores_list")
-            .remove("stat_max_snake_length")
-            .remove("stat_total_food_eaten")
-            .remove("stat_total_bonus_collected")
-            .remove("stat_campaigns_completed")
-            .apply()
+        prefs.edit {
+            remove("high_scores_entries")
+            remove("high_scores_list")
+            remove("stat_max_snake_length")
+            remove("stat_total_food_eaten")
+            remove("stat_total_bonus_collected")
+            remove("stat_campaigns_completed")
+        }
 
         _state.update {
             it.copy(
@@ -259,7 +301,7 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                 maxSnakeLength = 3,
                 totalFoodEaten = 0,
                 totalBonusCollected = 0,
-                campaignsCompleted = 0
+                campaignsCompleted = 0,
             )
         }
     }
@@ -305,10 +347,10 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        prefs.edit()
-            .putString("high_scores_entries", arr.toString())
-            .putString("last_player_name", cleanName)
-            .apply()
+        prefs.edit {
+            putString("high_scores_entries", arr.toString())
+            putString("last_player_name", cleanName)
+        }
 
         _state.update {
             it.copy(
@@ -363,7 +405,7 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
         playSound()
         vibrate()
         _state.update { currentState ->
-            if (index in 0 until currentState.currentMenuItems.size) {
+            if (index in currentState.currentMenuItems.indices) {
                 currentState.copy(selectedIndex = index)
             } else {
                 currentState
@@ -375,14 +417,18 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
         playSound()
         vibrate()
         val currentState = _state.value
-        if (currentState.currentScreen == GameScreen.GAME && (currentState.gameStatus == GameStatus.RUNNING || currentState.gameStatus == GameStatus.PAUSED || currentState.gameStatus == GameStatus.WAITING)) {
+        if (currentState.currentScreen == GameScreen.GAME &&
+            (currentState.gameStatus == GameStatus.RUNNING ||
+                currentState.gameStatus == GameStatus.PAUSED ||
+                currentState.gameStatus == GameStatus.WAITING)
+        ) {
             saveGame()
         }
 
         if (screen == GameScreen.GAME) {
             startGame()
         } else {
-            gameJob?.cancel()
+            stopGameLoop()
             _state.update { st ->
                 st.copy(
                     currentScreen = screen,
@@ -390,13 +436,101 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                     gameStatus = GameStatus.IDLE,
                     pendingHighScore = null,
                     isNewBestRecord = false,
+                    settingsReturnToGame = false,
                 )
             }
         }
     }
 
+    private fun openSettingsFromPause() {
+        playSound(SoundEffect.MENU_SELECT)
+        vibrate()
+        saveGame()
+        stopGameLoop()
+        _state.update { st ->
+            st.copy(
+                currentScreen = GameScreen.SETTINGS,
+                selectedIndex = 0,
+                settingsReturnToGame = true,
+            )
+        }
+    }
+
+    fun exitSettings() {
+        if (_state.value.settingsReturnToGame) {
+            playSound(SoundEffect.MENU_MOVE)
+            vibrate()
+            stopGameLoop()
+            _state.update { st ->
+                st.copy(
+                    currentScreen = GameScreen.GAME,
+                    gameStatus = GameStatus.PAUSED,
+                    selectedIndex = 0,
+                    settingsReturnToGame = false,
+                )
+            }
+        } else {
+            navigateTo(GameScreen.MAIN_MENU)
+        }
+    }
+
+    fun pauseIfRunning() {
+        soundManager.onPause()
+        stopGameLoop()
+        val currentState = _state.value
+        if (currentState.currentScreen != GameScreen.GAME) return
+        when (currentState.gameStatus) {
+            GameStatus.RUNNING -> {
+                _state.update { it.copy(gameStatus = GameStatus.PAUSED, selectedIndex = 0) }
+                saveGame()
+            }
+            GameStatus.PAUSED, GameStatus.WAITING -> {
+                saveGame()
+            }
+            else -> {}
+        }
+    }
+
+    fun onAppResumed() {
+        soundManager.onResume()
+    }
+
+    private fun resumeGame() {
+        _state.update { it.copy(gameStatus = GameStatus.RUNNING) }
+        startGameLoop()
+    }
+
+    fun handleSystemBack() {
+        val currentState = _state.value
+        if (currentState.showExitConfirmation) {
+            setShowExitConfirmation(false)
+            return
+        }
+        if (currentState.showClearLeaderboardConfirmation) {
+            setShowClearLeaderboardConfirmation(false)
+            return
+        }
+        if (currentState.pendingHighScore != null) {
+            dismissPendingHighScore()
+            return
+        }
+        when (currentState.currentScreen) {
+            GameScreen.MAIN_MENU -> setShowExitConfirmation(true)
+            GameScreen.NORMAL_MAP_SELECT -> navigateTo(GameScreen.NEW_GAME_MENU)
+            GameScreen.SETTINGS -> exitSettings()
+            GameScreen.GAME -> {
+                when (currentState.gameStatus) {
+                    GameStatus.RUNNING, GameStatus.WAITING -> togglePause()
+                    GameStatus.PAUSED -> resumeGame()
+                    else -> navigateTo(GameScreen.MAIN_MENU)
+                }
+            }
+            else -> navigateTo(GameScreen.MAIN_MENU)
+        }
+    }
+
     fun startGame(resetLevel: Boolean = true) {
-        playSound(ToneGenerator.TONE_PROP_ACK)
+        playSound(SoundEffect.START_GAME)
         vibrate(60L)
         clearSavedGame()
         val cols = 20
@@ -407,18 +541,12 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
         val mapType = if (currentState.gameMode == GameMode.NORMAL) {
             currentState.selectedNormalMap
         } else {
-            when (level) {
-                1 -> MapType.BOX
-                2 -> MapType.TUNNEL
-                3 -> MapType.MILL
-                4 -> MapType.RAILS
-                else -> MapType.APARTMENT
-            }
+            SnakeGameEngine.campaignMapForLevel(level)
         }
 
         val obstacles = mapType.getObstacles(cols, rows)
         val initialSnake = mapType.getInitialSnake()
-        val initialFood = spawnFood(initialSnake, cols, rows, obstacles)
+        val initialFood = SnakeGameEngine.spawnFood(initialSnake, cols, rows, obstacles)
 
         _state.update {
             it.copy(
@@ -440,17 +568,18 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                 score = if (resetLevel) 0 else it.score,
                 pendingHighScore = null,
                 isNewBestRecord = false,
+                settingsReturnToGame = false,
             )
         }
-        startGameLoop()
+        stopGameLoop()
     }
 
     private fun startGameLoop() {
-        gameJob?.cancel()
+        if (gameJob?.isActive == true) return
         gameJob = viewModelScope.launch {
-            while (true) {
+            while (_state.value.gameStatus == GameStatus.RUNNING && _state.value.currentScreen == GameScreen.GAME) {
                 val delayMs = _state.value.snakeSpeed.delayMs
-                delay(delayMs)
+                delay(delayMs.milliseconds)
                 val currentState = _state.value
                 if (currentState.gameStatus == GameStatus.RUNNING && currentState.currentScreen == GameScreen.GAME) {
                     tick()
@@ -459,324 +588,83 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun stopGameLoop() {
+        gameJob?.cancel()
+        gameJob = null
+    }
+
     fun togglePause() {
         playSound()
         vibrate()
-        _state.update { state ->
-            if (state.currentScreen == GameScreen.GAME) {
-                when (state.gameStatus) {
-                    GameStatus.RUNNING, GameStatus.WAITING -> state.copy(gameStatus = GameStatus.PAUSED, selectedIndex = 0)
-                    GameStatus.PAUSED -> state.copy(gameStatus = GameStatus.RUNNING)
-                    else -> state
-                }
-            } else {
-                state
+        val current = _state.value
+        if (current.currentScreen != GameScreen.GAME) return
+        when (current.gameStatus) {
+            GameStatus.RUNNING, GameStatus.WAITING -> {
+                stopGameLoop()
+                _state.update { it.copy(gameStatus = GameStatus.PAUSED, selectedIndex = 0) }
+                saveGame()
             }
-        }
-        if (_state.value.gameStatus == GameStatus.PAUSED) {
-            saveGame()
+            GameStatus.PAUSED -> {
+                resumeGame()
+            }
+            else -> {}
         }
     }
 
     fun changeDirection(newDir: Direction) {
-        _state.update { state ->
-            if (state.gameStatus == GameStatus.PAUSED) return@update state
-
-            val newStatus = if (state.gameStatus == GameStatus.WAITING) GameStatus.RUNNING else state.gameStatus
-
-            val currentTarget = state.directionQueue.lastOrNull() ?: state.nextDirection
-
-            val isValid = when (newDir) {
-                Direction.UP -> currentTarget != Direction.DOWN
-                Direction.DOWN -> currentTarget != Direction.UP
-                Direction.LEFT -> currentTarget != Direction.RIGHT
-                Direction.RIGHT -> currentTarget != Direction.LEFT
-            }
-
-            val notOppositeToCurrent = when (newDir) {
-                Direction.UP -> state.direction != Direction.DOWN
-                Direction.DOWN -> state.direction != Direction.UP
-                Direction.LEFT -> state.direction != Direction.RIGHT
-                Direction.RIGHT -> state.direction != Direction.LEFT
-            }
-
-            if (isValid && notOppositeToCurrent) {
-                val currentQueue = state.directionQueue
-                if (currentQueue.size < 2 && currentQueue.lastOrNull() != newDir && state.nextDirection != newDir) {
-                    val newQueue = currentQueue + newDir
-                    state.copy(
-                        directionQueue = newQueue,
-                        nextDirection = newQueue.first(),
-                        gameStatus = newStatus
-                    )
-                } else {
-                    state.copy(gameStatus = newStatus)
-                }
-            } else {
-                state.copy(gameStatus = newStatus)
-            }
+        _state.update { state -> SnakeGameEngine.enqueueDirection(state, newDir) }
+        val updated = _state.value
+        if (updated.currentScreen == GameScreen.GAME && updated.gameStatus == GameStatus.RUNNING) {
+            startGameLoop()
         }
     }
 
     private fun tick() {
-        _state.update { state ->
-            if (state.gameStatus != GameStatus.RUNNING) return@update state
+        val result = SnakeGameEngine.stepTick(_state.value)
+        if (result.state == _state.value) return
 
-            val dir: Direction
-            val newQueue: List<Direction>
-            if (state.directionQueue.isNotEmpty()) {
-                dir = state.directionQueue.first()
-                newQueue = state.directionQueue.drop(1)
-            } else {
-                dir = state.nextDirection
-                newQueue = emptyList()
-            }
-            val nextDir = newQueue.firstOrNull() ?: dir
+        _state.value = result.state
 
-            val head = state.snake.first()
-            val rawHead = when (dir) {
-                Direction.UP -> Position(head.x, head.y - 1)
-                Direction.DOWN -> Position(head.x, head.y + 1)
-                Direction.LEFT -> Position(head.x - 1, head.y)
-                Direction.RIGHT -> Position(head.x + 1, head.y)
-            }
-
-            val obstacles = state.mapType.getObstacles(state.cols, state.rows)
-
-            val newHead = Position(
-                x = (rawHead.x + state.cols) % state.cols,
-                y = (rawHead.y + state.rows) % state.rows
-            )
-
-            // Kolizje z przeszkodami lub sobą
-            if (obstacles.contains(newHead) || state.snake.contains(newHead)) {
-                playSound(ToneGenerator.TONE_CDMA_ABBR_ALERT)
-                vibrate(150L)
-                clearSavedGame()
-                val currentTop = state.highScores
-                val qualifiesForTop = state.score > 0 && (currentTop.size < 5 || state.score > currentTop.last().score)
-                val isBestRecord = state.score > (currentTop.firstOrNull()?.score ?: 0)
-                return@update state.copy(
-                    gameStatus = GameStatus.GAME_OVER,
-                    pendingHighScore = if (qualifiesForTop) state.score else null,
-                    isNewBestRecord = qualifiesForTop && isBestRecord,
+        when (result.soundEvent) {
+            TickSoundEvent.FOOD -> playSound(SoundEffect.EAT_FOOD)
+            TickSoundEvent.BONUS -> playSound(SoundEffect.EAT_BONUS)
+            TickSoundEvent.LEVEL_EXIT -> {
+                playSound(
+                    if (result.campaignJustCompleted) SoundEffect.CAMPAIGN_COMPLETE else SoundEffect.LEVEL_EXIT
                 )
             }
-
-            // Sprawdzenie wejścia w portal wyjścia z poziomu (tylko w trybie kampanii, po 20 punktach)
-            if (state.gameMode == GameMode.CAMPAIGN && state.levelExit != null && newHead == state.levelExit) {
-                playSound(ToneGenerator.TONE_PROP_ACK)
-                vibrate(100L)
-                if (state.campaignLevel >= 5) {
-                    clearSavedGame()
-                    prefs.edit().putBoolean("campaign_completed", true).apply()
-                    val finalScore = state.score + 500
-                    val currentTop = state.highScores
-                    val qualifiesForTop = finalScore > 0 && (currentTop.size < 5 || finalScore > currentTop.last().score)
-                    val isBestRecord = finalScore > (currentTop.firstOrNull()?.score ?: 0)
-
-                    val newMaxLen = maxOf(state.maxSnakeLength, state.snake.size)
-                    val newCampStat = state.campaignsCompleted + 1
-                    prefs.edit()
-                        .putInt("stat_max_snake_length", newMaxLen)
-                        .putInt("stat_campaigns_completed", newCampStat)
-                        .apply()
-
-                    return@update state.copy(
-                        gameStatus = GameStatus.CAMPAIGN_COMPLETE,
-                        campaignCompleted = true,
-                        score = finalScore,
-                        pendingHighScore = if (qualifiesForTop) finalScore else null,
-                        isNewBestRecord = qualifiesForTop && isBestRecord,
-                        levelExit = null,
-                        bonusFood = null,
-                        bonusTimer = 0,
-                        maxSnakeLength = newMaxLen,
-                        campaignsCompleted = newCampStat
-                    )
-                } else {
-                    val nextLevel = state.campaignLevel + 1
-                    val nextMap = when (nextLevel) {
-                        1 -> MapType.BOX
-                        2 -> MapType.TUNNEL
-                        3 -> MapType.MILL
-                        4 -> MapType.RAILS
-                        else -> MapType.APARTMENT
-                    }
-                    val newObs = nextMap.getObstacles(state.cols, state.rows)
-                    val newSnake = nextMap.getInitialSnake()
-                    val newFood = spawnFood(newSnake, state.cols, state.rows, newObs)
-                    return@update state.copy(
-                        campaignLevel = nextLevel,
-                        mapType = nextMap,
-                        snake = newSnake,
-                        food = newFood,
-                        bonusFood = null,
-                        bonusTimer = 0,
-                        levelExit = null,
-                        foodEatenCount = 0,
-                        direction = Direction.UP,
-                        nextDirection = Direction.UP,
-                        directionQueue = emptyList(),
-                        gameStatus = GameStatus.WAITING
-                    )
-                }
-            }
-
-            // Obsługa timera bonusu
-            var currentBonus = state.bonusFood
-            var currentTimer = state.bonusTimer
-            if (currentBonus != null) {
-                currentTimer--
-                if (currentTimer <= 0) {
-                    currentBonus = null
-                }
-            }
-
-            val ateFood = newHead == state.food
-            val ateBonus = currentBonus != null &&
-                newHead.x in currentBonus.x..(currentBonus.x + 1) &&
-                newHead.y in currentBonus.y..(currentBonus.y + 1)
-
-            var newFood = state.food
-            var newBonus = currentBonus
-            var newTimer = currentTimer
-            var newExit = state.levelExit
-            var eatenCount = state.foodEatenCount
-            var newScore = state.score
-
-            val occupiedForSpawns = buildList {
-                add(newHead)
-                addAll(state.snake)
-                addAll(obstacles)
-            }
-
-            if (ateFood) {
-                playSound(ToneGenerator.TONE_PROP_ACK)
-                vibrate(50L)
-                eatenCount++
-                newScore += 10 * state.snakeSpeed.multiplier
-
-                // Spawn small food
-                val foodExclude = bonusCells(newBonus) + listOfNotNull(newExit)
-                newFood = spawnFood(occupiedForSpawns, state.cols, state.rows, emptyList(), foodExclude)
-
-                // Co 5 zjedzonych punktów pojawia się duży bonus 2x2
-                if (eatenCount > 0 && eatenCount % 5 == 0 && newBonus == null) {
-                    val bonusExclude = listOfNotNull(newFood, newExit)
-                    newBonus = spawnBonus2x2(occupiedForSpawns, state.cols, state.rows, bonusExclude)
-                    if (newBonus != null) {
-                        newTimer = 50 // ticki zanim zniknie
-                    }
-                }
-
-                // Po 20 zjedzonych punktach pojawia się kwadracik przejścia na kolejny poziom (tylko w kampanii)
-                if (state.gameMode == GameMode.CAMPAIGN && eatenCount >= 20 && newExit == null) {
-                    val exitExclude = listOf(newFood) + bonusCells(newBonus)
-                    newExit = spawnFood(occupiedForSpawns, state.cols, state.rows, emptyList(), exitExclude)
-                }
-            }
-
-            if (ateBonus) {
-                playSound(ToneGenerator.TONE_PROP_ACK)
-                vibrate(80L)
-                val bonusPoints = currentTimer * 5 * state.snakeSpeed.multiplier
-                newScore += if (bonusPoints > 20) bonusPoints else 50
-                newBonus = null
-                newTimer = 0
-            }
-
-            val newSnake = mutableListOf(newHead).apply {
-                addAll(state.snake)
-                if (!ateFood && !ateBonus) {
-                    removeAt(size - 1)
-                }
-            }
-
-            val newMaxLen = maxOf(state.maxSnakeLength, newSnake.size)
-            val newFoodStat = state.totalFoodEaten + if (ateFood) 1 else 0
-            val newBonusStat = state.totalBonusCollected + if (ateBonus) 1 else 0
-            val newCampStat = state.campaignsCompleted
-
-            prefs.edit()
-                .putInt("stat_max_snake_length", newMaxLen)
-                .putInt("stat_total_food_eaten", newFoodStat)
-                .putInt("stat_total_bonus_collected", newBonusStat)
-                .apply()
-
-            state.copy(
-                snake = newSnake,
-                food = newFood,
-                bonusFood = newBonus,
-                bonusTimer = newTimer,
-                levelExit = newExit,
-                foodEatenCount = eatenCount,
-                direction = dir,
-                nextDirection = nextDir,
-                directionQueue = newQueue,
-                score = newScore,
-                maxSnakeLength = newMaxLen,
-                totalFoodEaten = newFoodStat,
-                totalBonusCollected = newBonusStat,
-                campaignsCompleted = newCampStat
-            )
+            TickSoundEvent.GAME_OVER -> playSound(SoundEffect.GAME_OVER)
+            TickSoundEvent.NONE -> {}
         }
-    }
 
-    private fun bonusCells(bonus: Position?): List<Position> {
-        if (bonus == null) return emptyList()
-        return listOf(
-            Position(bonus.x, bonus.y),
-            Position(bonus.x + 1, bonus.y),
-            Position(bonus.x, bonus.y + 1),
-            Position(bonus.x + 1, bonus.y + 1),
-        )
-    }
+        if (result.vibrateMs > 0L) {
+            vibrate(result.vibrateMs)
+        }
 
-    private fun spawnFood(
-        snake: List<Position>,
-        cols: Int,
-        rows: Int,
-        obstacles: List<Position>,
-        extraExclude: List<Position> = emptyList(),
-    ): Position {
-        val blocked = (snake + obstacles + extraExclude).toHashSet()
-        val candidates = buildList {
-            for (x in 0 until cols) {
-                for (y in 0 until rows) {
-                    val pos = Position(x, y)
-                    if (pos !in blocked) add(pos)
+        if (result.clearSavedGame) {
+            clearSavedGame()
+        }
+
+        if (result.statsChanged || result.campaignJustCompleted) {
+            val s = result.state
+            prefs.edit {
+                if (result.campaignJustCompleted) {
+                    putBoolean("campaign_completed", true)
+                    putInt("stat_campaigns_completed", s.campaignsCompleted)
+                }
+                if (result.statsChanged) {
+                    putInt("stat_max_snake_length", s.maxSnakeLength)
+                    putInt("stat_total_food_eaten", s.totalFoodEaten)
+                    putInt("stat_total_bonus_collected", s.totalBonusCollected)
                 }
             }
         }
-        return candidates.randomOrNull() ?: Position(0, 0)
-    }
-
-    private fun spawnBonus2x2(
-        occupied: List<Position>,
-        cols: Int,
-        rows: Int,
-        extraExclude: List<Position> = emptyList(),
-    ): Position? {
-        val blocked = (occupied + extraExclude).toHashSet()
-        val candidates = buildList {
-            for (x in 0 until (cols - 1)) {
-                for (y in 0 until (rows - 1)) {
-                    val fits = Position(x, y) !in blocked &&
-                        Position(x + 1, y) !in blocked &&
-                        Position(x, y + 1) !in blocked &&
-                        Position(x + 1, y + 1) !in blocked
-                    if (fits) add(Position(x, y))
-                }
-            }
-        }
-        return candidates.randomOrNull()
     }
 
     fun selectNormalMap(mapType: MapType) {
         playSound()
         vibrate()
-        prefs.edit().putString("selected_normal_map", mapType.name).apply()
+        prefs.edit { putString("selected_normal_map", mapType.name) }
         _state.update { it.copy(selectedNormalMap = mapType) }
     }
 
@@ -789,7 +677,7 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleSelection() {
-        playSound(ToneGenerator.TONE_PROP_BEEP)
+        playSound(SoundEffect.MENU_SELECT)
         vibrate(50L)
         val currentState = _state.value
         when (currentState.currentScreen) {
@@ -850,40 +738,40 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                 when (currentState.selectedIndex) {
                     0 -> {
                         val newVal = !currentState.soundEnabled
-                        prefs.edit().putBoolean("sound_enabled", newVal).apply()
+                        prefs.edit { putBoolean("sound_enabled", newVal) }
                         _state.update { it.copy(soundEnabled = newVal) }
                     }
                     1 -> {
                         val newVal = !currentState.vibrationEnabled
-                        prefs.edit().putBoolean("vibration_enabled", newVal).apply()
+                        prefs.edit { putBoolean("vibration_enabled", newVal) }
                         _state.update { it.copy(vibrationEnabled = newVal) }
                     }
                     2 -> {
                         val newVal = !currentState.showKeypad
-                        prefs.edit().putBoolean("show_keypad", newVal).apply()
+                        prefs.edit { putBoolean("show_keypad", newVal) }
                         _state.update { it.copy(showKeypad = newVal) }
                     }
                     3 -> {
                         val newVal = !currentState.showDpad
-                        prefs.edit().putBoolean("show_dpad", newVal).apply()
+                        prefs.edit { putBoolean("show_dpad", newVal) }
                         _state.update { it.copy(showDpad = newVal) }
                     }
                     4 -> {
                         val newSpeed = currentState.snakeSpeed.next()
-                        prefs.edit().putString("snake_speed", newSpeed.name).apply()
+                        prefs.edit { putString("snake_speed", newSpeed.name) }
                         _state.update { it.copy(snakeSpeed = newSpeed) }
                     }
                     5 -> {
                         val newTheme = currentState.appTheme.next()
-                        prefs.edit().putString("app_theme", newTheme.name).apply()
+                        prefs.edit { putString("app_theme", newTheme.name) }
                         _state.update { it.copy(appTheme = newTheme) }
                     }
                     6 -> {
                         val newSkin = currentState.snakeSkin.next()
-                        prefs.edit().putString("snake_skin", newSkin.name).apply()
+                        prefs.edit { putString("snake_skin", newSkin.name) }
                         _state.update { it.copy(snakeSkin = newSkin) }
                     }
-                    7 -> navigateTo(GameScreen.MAIN_MENU)
+                    7 -> exitSettings()
                 }
             }
             GameScreen.HELP -> {
@@ -894,15 +782,15 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
                     val items = currentState.currentMenuItems
                     val selectedText = items.getOrNull(currentState.selectedIndex) ?: ""
                     when (selectedText) {
-                        "Kontynuuj" -> _state.update { it.copy(gameStatus = GameStatus.RUNNING) }
+                        "Kontynuuj" -> resumeGame()
                         "Nowa gra" -> startGame(resetLevel = true)
-                        "Ustawienia" -> navigateTo(GameScreen.SETTINGS)
+                        "Ustawienia" -> openSettingsFromPause()
                         "Wyjdź do menu głównego" -> navigateTo(GameScreen.MAIN_MENU)
                         else -> {
                             when (currentState.selectedIndex) {
-                                0 -> _state.update { it.copy(gameStatus = GameStatus.RUNNING) }
+                                0 -> resumeGame()
                                 1 -> startGame(resetLevel = true)
-                                2 -> navigateTo(GameScreen.SETTINGS)
+                                2 -> openSettingsFromPause()
                                 3 -> navigateTo(GameScreen.MAIN_MENU)
                             }
                         }
@@ -916,63 +804,96 @@ class SnakeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onActionClicked(actionName: String) {
         val currentState = _state.value
+        val isActiveGameplay = currentState.currentScreen == GameScreen.GAME &&
+            (currentState.gameStatus == GameStatus.RUNNING || currentState.gameStatus == GameStatus.WAITING)
+
         when (actionName) {
             "Choose", "Enter" -> {
-                if (currentState.currentScreen == GameScreen.GAME && currentState.gameStatus == GameStatus.RUNNING) {
-                    triggerPauseToggle()
+                if (isActiveGameplay) {
+                    togglePause()
                 } else {
                     handleSelection()
+                }
+            }
+            "5" -> {
+                if (currentState.currentScreen == GameScreen.GAME &&
+                    (currentState.gameStatus == GameStatus.RUNNING ||
+                        currentState.gameStatus == GameStatus.WAITING ||
+                        currentState.gameStatus == GameStatus.PAUSED)
+                ) {
+                    togglePause()
+                } else {
+                    playSound(SoundEffect.KEYPAD_PRESS)
                 }
             }
             "Back" -> {
                 when (currentState.currentScreen) {
                     GameScreen.GAME -> {
-                        if (currentState.gameStatus == GameStatus.PAUSED) {
-                            _state.update { it.copy(gameStatus = GameStatus.RUNNING) }
-                        } else {
-                            togglePause()
+                        when (currentState.gameStatus) {
+                            GameStatus.PAUSED -> resumeGame()
+                            GameStatus.RUNNING, GameStatus.WAITING -> togglePause()
+                            else -> navigateTo(GameScreen.MAIN_MENU)
                         }
                     }
                     GameScreen.NORMAL_MAP_SELECT -> navigateTo(GameScreen.NEW_GAME_MENU)
-                    GameScreen.MAIN_MENU -> {}
+                    GameScreen.SETTINGS -> exitSettings()
+                    GameScreen.MAIN_MENU -> setShowExitConfirmation(true)
                     else -> navigateTo(GameScreen.MAIN_MENU)
                 }
             }
             "Up", "2" -> {
-                if (currentState.currentScreen == GameScreen.GAME) {
+                if (isActiveGameplay) {
+                    if (actionName == "2") playSound(SoundEffect.KEYPAD_PRESS)
                     changeDirection(Direction.UP)
                 } else {
                     moveUp()
                 }
             }
             "Down", "8" -> {
-                if (currentState.currentScreen == GameScreen.GAME) {
+                if (isActiveGameplay) {
+                    if (actionName == "8") playSound(SoundEffect.KEYPAD_PRESS)
                     changeDirection(Direction.DOWN)
                 } else {
                     moveDown()
                 }
             }
             "Left", "4" -> {
-                if (currentState.currentScreen == GameScreen.GAME) {
-                    changeDirection(Direction.LEFT)
+                when {
+                    isActiveGameplay -> {
+                        if (actionName == "4") playSound(SoundEffect.KEYPAD_PRESS)
+                        changeDirection(Direction.LEFT)
+                    }
+                    currentState.currentScreen == GameScreen.NORMAL_MAP_SELECT -> previousNormalMap()
+                    actionName == "4" -> playSound(SoundEffect.KEYPAD_PRESS)
                 }
             }
             "Right", "6" -> {
-                if (currentState.currentScreen == GameScreen.GAME) {
-                    changeDirection(Direction.RIGHT)
+                when {
+                    isActiveGameplay -> {
+                        if (actionName == "6") playSound(SoundEffect.KEYPAD_PRESS)
+                        changeDirection(Direction.RIGHT)
+                    }
+                    currentState.currentScreen == GameScreen.NORMAL_MAP_SELECT -> nextNormalMap()
+                    actionName == "6" -> playSound(SoundEffect.KEYPAD_PRESS)
                 }
+            }
+            "0", "1", "3", "7", "9", "*", "#" -> {
+                playSound(SoundEffect.KEYPAD_PRESS)
             }
         }
     }
 
-    private fun triggerPauseToggle() {
-        togglePause()
+    @VisibleForTesting
+    internal fun updateStateForTest(transform: (MainMenuState) -> MainMenuState) {
+        _state.update(transform)
     }
+
+    @VisibleForTesting
+    internal fun isGameLoopActiveForTest(): Boolean = gameJob?.isActive == true
 
     override fun onCleared() {
         super.onCleared()
-        try {
-            toneGen?.release()
-        } catch (_: Exception) {}
+        stopGameLoop()
+        soundManager.release()
     }
 }

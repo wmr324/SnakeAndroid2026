@@ -26,10 +26,12 @@ fun MenuContainer(
     val isConstrained = showKeypad || showDpad
     val listState = rememberLazyListState()
 
+    val safeSelectedIndex = if (itemCount > 0) selectedIndex.coerceIn(0, itemCount - 1) else 0
+
     // Automatyczne przewijanie listy do zaznaczonego elementu
-    LaunchedEffect(selectedIndex) {
+    LaunchedEffect(safeSelectedIndex, itemCount) {
         if (itemCount > 0) {
-            listState.animateScrollToItem(selectedIndex)
+            listState.animateScrollToItem(safeSelectedIndex)
         }
     }
 
@@ -81,7 +83,7 @@ fun MenuContainer(
                             ),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        val fraction = selectedIndex.toFloat() / (itemCount - 1)
+                        val fraction = safeSelectedIndex.toFloat() / (itemCount - 1)
                         val maxOffset = 156f // 180 - 24
                         val offsetY = (fraction * maxOffset).dp
 

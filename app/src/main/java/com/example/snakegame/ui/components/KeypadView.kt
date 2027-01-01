@@ -10,32 +10,36 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun KeypadView(
     onKeyClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val keys = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
         listOf("7", "8", "9"),
-        listOf("*", "0", "#")
+        listOf("*", "0", "#"),
     )
+
+    val rowHeight = if (compact) 34.dp else 40.dp
+    val spacing = if (compact) 4.dp else 6.dp
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
         keys.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 row.forEach { key ->
                     OutlinedButton(
                         onClick = { onKeyClick(key) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp),
+                            .height(rowHeight),
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(0.dp)
+                        contentPadding = PaddingValues(0.dp),
                     ) {
                         Text(text = key, style = MaterialTheme.typography.bodyMedium)
                     }

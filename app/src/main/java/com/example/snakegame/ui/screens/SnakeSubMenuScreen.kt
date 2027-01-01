@@ -8,7 +8,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,12 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.snakegame.model.AppTheme
 import com.example.snakegame.model.GameScreen
-import com.example.snakegame.ui.components.DpadControlView
-import com.example.snakegame.ui.components.KeypadView
 import com.example.snakegame.ui.components.MenuContainer
 import com.example.snakegame.ui.components.MenuItem
 import com.example.snakegame.ui.components.SnakeHelpGameplayDemo
@@ -208,7 +217,7 @@ fun SnakeSubMenuScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "• Tryb Normalny: otwarta plansza z przechodzeniem przez krawędzie.",
+                                text = "• Tryb Normalny: wybór jednej z 6 map (od otwartej planszy po układy z przeszkodami).",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -224,11 +233,18 @@ fun SnakeSubMenuScreen(
             else -> {}
         }
 
+        val menuModifier = if (state.currentScreen == GameScreen.SETTINGS) {
+            Modifier.weight(1f, fill = false)
+        } else {
+            Modifier
+        }
+
         MenuContainer(
             selectedIndex = state.selectedIndex,
             itemCount = state.currentMenuItems.size,
             showKeypad = state.showKeypad,
-            showDpad = state.showDpad
+            showDpad = state.showDpad,
+            modifier = menuModifier,
         ) {
             itemsIndexed(state.currentMenuItems) { index, titleText ->
                 MenuItem(
@@ -237,29 +253,25 @@ fun SnakeSubMenuScreen(
                         viewModel.handleSelection()
                     },
                     text = titleText,
-                    icon = Icons.Default.Settings,
+                    icon = subMenuIconFor(titleText = titleText, soundEnabled = state.soundEnabled),
                     isSelected = index == state.selectedIndex
                 )
             }
         }
-
-        if (state.currentScreen != GameScreen.HELP && state.currentScreen != GameScreen.HIGH_SCORES) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        if (state.showDpad) {
-            DpadControlView(
-                onChoose = { viewModel.handleSelection() },
-                onBack = { viewModel.navigateTo(GameScreen.MAIN_MENU) },
-                onUp = { viewModel.moveUp() },
-                onDown = { viewModel.moveDown() }
-            )
-        }
-
-        if (state.showKeypad) {
-            KeypadView(onKeyClick = { key -> viewModel.onActionClicked(key) })
-        }
     }
+}
+
+private fun subMenuIconFor(titleText: String, soundEnabled: Boolean): ImageVector = when {
+    titleText.startsWith("Dźwięk") -> if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff
+    titleText.startsWith("Wibracje") -> Icons.Default.Vibration
+    titleText.startsWith("Klawiatura") -> Icons.Default.Dialpad
+    titleText.startsWith("D-Pad") -> Icons.Default.Gamepad
+    titleText.startsWith("Szybkość") -> Icons.Default.Speed
+    titleText.startsWith("Motyw") -> Icons.Default.Palette
+    titleText.startsWith("Skórka") -> Icons.Default.Brush
+    titleText.startsWith("Wyczyść") -> Icons.Default.Delete
+    titleText.startsWith("Powrót") -> Icons.AutoMirrored.Filled.ArrowBack
+    else -> Icons.Default.Settings
 }
 
 @Composable

@@ -30,12 +30,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.snakegame.model.AppTheme
 import com.example.snakegame.model.Direction
-import com.example.snakegame.model.GameScreen
 import com.example.snakegame.model.MapType
 import com.example.snakegame.model.Position
-import com.example.snakegame.ui.components.DpadControlView
 import com.example.snakegame.ui.components.FigmaSnakePurple
-import com.example.snakegame.ui.components.KeypadView
 import com.example.snakegame.ui.components.MenuContainer
 import com.example.snakegame.ui.components.MenuItem
 import com.example.snakegame.ui.components.drawFigmaSnake
@@ -111,21 +108,6 @@ fun SnakeNormalMapSelectScreen(
                     )
                 }
             }
-        }
-
-        if (state.showDpad) {
-            DpadControlView(
-                onChoose = { viewModel.handleSelection() },
-                onBack = { viewModel.navigateTo(GameScreen.NEW_GAME_MENU) },
-                onUp = { viewModel.moveUp() },
-                onDown = { viewModel.moveDown() },
-                onLeft = { viewModel.previousNormalMap() },
-                onRight = { viewModel.nextNormalMap() },
-            )
-        }
-
-        if (state.showKeypad) {
-            KeypadView(onKeyClick = { key -> viewModel.onActionClicked(key) })
         }
     }
 }

@@ -40,13 +40,7 @@ data class MainMenuState(
     val isNewBestRecord: Boolean = false,
     val lastPlayerName: String = "",
     val hasSavedGame: Boolean = false,
-    val menuItems: List<String> = listOf(
-        "Nowa gra",
-        "Najlepsze wyniki",
-        "Ustawienia",
-        "Pomoc",
-        "Wyjdź"
-    )
+    val settingsReturnToGame: Boolean = false,
 ) {
     val currentMenuItems: List<String>
         get() = when {
@@ -62,7 +56,7 @@ data class MainMenuState(
                     add("Wyjdź")
                 }
             currentScreen == GameScreen.NEW_GAME_MENU ->
-                listOf("Tryb Normalny (${selectedNormalMap.displayName})", "Kampania (Poziom $campaignLevel)", "Powrót do menu")
+                listOf("Tryb Normalny (${selectedNormalMap.displayName})", "Kampania (5 poziomów)", "Powrót do menu")
             currentScreen == GameScreen.NORMAL_MAP_SELECT ->
                 listOf(
                     "Mapa: ${selectedNormalMap.displayName}",
@@ -80,7 +74,7 @@ data class MainMenuState(
                     "Szybkość: ${snakeSpeed.displayName}",
                     "Motyw: ${appTheme.displayName}",
                     "Skórka węża: ${snakeSkin.displayName}" + if (snakeSkin == SnakeSkin.GOLD && !campaignCompleted) " (Zablokowana)" else "",
-                    "Powrót do menu"
+                    if (settingsReturnToGame) "Powrót do gry" else "Powrót do menu"
                 )
             currentScreen == GameScreen.HELP ->
                 listOf("Powrót do menu")

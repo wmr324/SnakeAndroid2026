@@ -4,13 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.snakegame.ui.components.DpadControlView
-import com.example.snakegame.ui.components.KeypadView
 import com.example.snakegame.ui.components.MenuContainer
 import com.example.snakegame.ui.components.MenuItem
 import com.example.snakegame.viewmodel.SnakeViewModel
@@ -19,7 +21,7 @@ import com.example.snakegame.viewmodel.SnakeViewModel
 fun SnakeMainMenuScreen(
     viewModel: SnakeViewModel,
     onExit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
 
@@ -40,7 +42,7 @@ fun SnakeMainMenuScreen(
                 TextButton(onClick = { viewModel.setShowExitConfirmation(false) }) {
                     Text("Nie")
                 }
-            }
+            },
         )
     }
 
@@ -59,18 +61,18 @@ fun SnakeMainMenuScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column {
             Text(
                 text = "Snake",
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = "Menu główne",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -78,7 +80,8 @@ fun SnakeMainMenuScreen(
             selectedIndex = state.selectedIndex,
             itemCount = state.currentMenuItems.size,
             showKeypad = state.showKeypad,
-            showDpad = state.showDpad
+            showDpad = state.showDpad,
+            modifier = Modifier.weight(1f, fill = false),
         ) {
             itemsIndexed(state.currentMenuItems) { index, title ->
                 MenuItem(
@@ -88,24 +91,9 @@ fun SnakeMainMenuScreen(
                     },
                     text = title,
                     icon = icons.getOrElse(index) { Icons.Default.Info },
-                    isSelected = index == state.selectedIndex
+                    isSelected = index == state.selectedIndex,
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        if (state.showDpad) {
-            DpadControlView(
-                onChoose = { viewModel.handleSelection() },
-                onBack = { viewModel.onActionClicked("Back") },
-                onUp = { viewModel.moveUp() },
-                onDown = { viewModel.moveDown() }
-            )
-        }
-
-        if (state.showKeypad) {
-            KeypadView(onKeyClick = { key -> viewModel.onActionClicked(key) })
         }
     }
 }

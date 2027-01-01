@@ -38,3 +38,18 @@ Klasyczna gra w Węża (*Snake*) stworzona na platformę Android przy użyciu **
 2. **Zalecane SDK:** Android 14+ (API 34+)
 3. Otwórz projekt w **Android Studio** (zalecana wersja Jellyfish lub nowsza).
 4. Zsynchronizuj zależności Gradle i uruchom aplikację na emulatorze lub fizycznym urządzeniu.
+
+---
+
+## 🔊 Zasoby audio i licencje
+
+Kod źródłowy projektu udostępniany jest na licencji [MIT](LICENSE).
+
+- **Dźwięki menu i klawiatury:** generowane systemowo przez `android.media.ToneGenerator`.
+- **Efekty dźwiękowe rozgrywki (`app/src/main/res/raw/`):** pochodzą z paczki **[Interface Sounds](https://kenney.nl/assets/interface-sounds)** autorstwa **Kenney** na licencji **[CC0 1.0 Universal (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/)**:
+  - `sfx_eat.ogg` (`drop_002.ogg`) — zjedzenie punktu
+  - `sfx_bonus.ogg` (`confirmation_001.ogg`) — zjedzenie bonusu 2×2
+  - `sfx_start.ogg` (`maximize_008.ogg`) — rozpoczęcie gry
+  - `sfx_level_up.ogg` (`maximize_006.ogg`) — przejście przez portal poziomu w Kampanii
+  - `sfx_victory.ogg` (`confirmation_002.ogg`) — ukończenie Kampanii
+  - `sfx_game_over.ogg` (`minimize_006.ogg`) — kolizja / koniec gry
