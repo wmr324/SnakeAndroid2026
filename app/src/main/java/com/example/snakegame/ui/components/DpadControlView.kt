@@ -4,9 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -75,7 +75,7 @@ fun DpadControlView(
                 contentPadding = PaddingValues(0.dp),
                 shape = RoundedCornerShape(8.dp),
             ) {
-                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Left")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Left")
             }
             OutlinedButton(
                 onClick = onChoose,
@@ -95,7 +95,7 @@ fun DpadControlView(
                 contentPadding = PaddingValues(0.dp),
                 shape = RoundedCornerShape(8.dp),
             ) {
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Right")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Right")
             }
         }
 
